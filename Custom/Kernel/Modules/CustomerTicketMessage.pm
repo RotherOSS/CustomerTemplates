@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - 967533807ff4664ef1d2bf81179fca89cfb51b53 - Kernel/Modules/CustomerTicketMessage.pm
+# $origin: otobo - 5adabc96db53783e717c6c02abd3cf9b5e31f55f - Kernel/Modules/CustomerTicketMessage.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -21,10 +21,18 @@ package Kernel::Modules::CustomerTicketMessage;
 use strict;
 use warnings;
 
-our $ObjectManagerDisabled = 1;
+# core modules
 
+# CPAN modules
+
+# OTOBO modules
+# Rother OSS / CustomerTemplate
+#use Kernel::System::VariableCheck qw(IsHashRefWithData);
 use Kernel::System::VariableCheck qw(:all);
+# EO CustomerTemplate
 use Kernel::Language              qw(Translatable);
+
+our $ObjectManagerDisabled = 1;
 
 sub new {
     my ( $Type, %Param ) = @_;
@@ -261,23 +269,24 @@ sub Run {
             }
         }
 
-        # pre-filling cache for reference field - necessary for ACL calculation of lens fields
-        my $DynamicFieldBackendObject = $Kernel::OM->Get('Kernel::System::DynamicField::Backend');
+        # validate values and set form cache for reference fields
         DYNAMICFIELD:
         for my $DynamicFieldConfig ( values $Self->{DynamicField}->%* ) {
+            next DYNAMICFIELD unless IsHashRefWithData($DynamicFieldConfig);
+            next DYNAMICFIELD unless $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"};
 
-            my $IsReferenceField = $DynamicFieldBackendObject->HasBehavior(
-                Behavior           => 'IsReferenceField',
+            $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"} = $BackendObject->FormCacheInitialize(
                 DynamicFieldConfig => $DynamicFieldConfig,
-            );
-
-            next DYNAMICFIELD unless $IsReferenceField;
-
-            $Kernel::OM->Get('Kernel::System::Web::FormCache')->SetFormData(
-                LayoutObject => $LayoutObject,
-                FormID       => $Self->{FormID},
-                Key          => 'PossibleValues_DynamicField_' . $DynamicFieldConfig->{Name},
-                Value        => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+                FormID             => $Self->{FormID},
+                ParamObject        => $ParamObject,
+                LayoutObject       => $LayoutObject,
+                Value              => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+                Object             => {
+                    %GetParam,
+                    $GetParam{DynamicField}->%*,
+                    CustomerUserID => $Self->{UserID},
+                },
+                CustomerUserID => $Self->{UserID},
             );
         }
 

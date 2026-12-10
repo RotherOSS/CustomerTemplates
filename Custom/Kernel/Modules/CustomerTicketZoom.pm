@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - 967533807ff4664ef1d2bf81179fca89cfb51b53 - Kernel/Modules/CustomerTicketZoom.pm
+# $origin: otobo - 5adabc96db53783e717c6c02abd3cf9b5e31f55f - Kernel/Modules/CustomerTicketZoom.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -30,7 +30,10 @@ use List::Util  qw(any);
 
 # OTOBO modules
 use Kernel::Language              qw(Translatable);
+# Rother OSS / CustomerTemplate
+#use Kernel::System::VariableCheck qw(IsHashRefWithData);
 use Kernel::System::VariableCheck qw(:all);
+# EO CustomerTemplate
 
 our $ObjectManagerDisabled = 1;
 
@@ -1451,6 +1454,19 @@ sub Run {
     DYNAMICFIELD:
     for my $DynamicFieldConfig ( values $Self->{FollowUpDynamicField}->%* ) {
         next DYNAMICFIELD if !IsHashRefWithData($DynamicFieldConfig);
+
+        # historically, EditFieldRender performed a call to EditFieldValueGet
+        # this has been removed, therefore do not override a potential frontend value
+        if ( defined $GetParam{DynamicField}{ 'DynamicField_' . $DynamicFieldConfig->{Name} } && !$DynamicFieldConfig->{Readonly} ) {
+            my $IsFilled = $DynamicFieldBackendObject->ValueIsDifferent(
+                DynamicFieldConfig => $DynamicFieldConfig,
+                Value1             => $GetParam{DynamicField}{ 'DynamicField_' . $DynamicFieldConfig->{Name} },
+                Value2             => undef,
+            );
+
+            next DYNAMICFIELD if $IsFilled;
+        }
+
         if ( $DynamicFieldConfig->{ObjectType} eq 'Ticket' ) {
 
             # Value is stored in the database from Ticket.
@@ -1459,20 +1475,26 @@ sub Run {
         elsif ( $DynamicFieldConfig->{ObjectType} eq 'Article' ) {
             $GetParam{DynamicField}{ 'DynamicField_' . $DynamicFieldConfig->{Name} } = $DynamicFieldConfig->{Config}->{DefaultValue} || '';
         }
+    }
 
-        # pre-filling cache for reference field - necessary for ACL calculation of lens fields
-        my $IsReferenceField = $DynamicFieldBackendObject->HasBehavior(
-            Behavior           => 'IsReferenceField',
+    # validate values and set form cache for reference fields
+    DYNAMICFIELD:
+    for my $DynamicFieldConfig ( values $Self->{FollowUpDynamicField}->%* ) {
+        next DYNAMICFIELD unless IsHashRefWithData($DynamicFieldConfig);
+        next DYNAMICFIELD unless $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"};
+
+        $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"} = $DynamicFieldBackendObject->FormCacheInitialize(
             DynamicFieldConfig => $DynamicFieldConfig,
-        );
-
-        next DYNAMICFIELD unless $IsReferenceField;
-
-        $Kernel::OM->Get('Kernel::System::Web::FormCache')->SetFormData(
-            LayoutObject => $LayoutObject,
-            FormID       => $Self->{FormID},
-            Key          => 'PossibleValues_DynamicField_' . $DynamicFieldConfig->{Name},
-            Value        => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+            FormID             => $Self->{FormID},
+            ParamObject        => $ParamObject,
+            LayoutObject       => $LayoutObject,
+            Value              => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+            Object             => {
+                %GetParam,
+                $GetParam{DynamicField}->%*,
+                CustomerUserID => $Self->{UserID},
+            },
+            CustomerUserID => $Self->{UserID},
         );
     }
 
@@ -2697,16 +2719,13 @@ sub _Mask {
         # render dynamic fields
         if ( $Self->{FollowUpDynamicField}->%* ) {
 
-            # grep dynamic field values
-            my %DynamicFieldValues = map { $_ => $Param{$_} } grep {/^DynamicField_/} keys %Param;
-
             # TODO rendering throws error 'Need ID in DynamicFieldConfig!' in process case because ids in %DynamicFieldConfig are concatenated with activitydialogid
             $Param{DynamicFieldHTML} = $Kernel::OM->Get('Kernel::Output::HTML::DynamicField::Mask')->EditSectionRender(
                 Content               => $Self->{MaskDefinition},
                 DynamicFields         => $Self->{FollowUpDynamicField},
                 LayoutObject          => $LayoutObject,
                 ParamObject           => $Kernel::OM->Get('Kernel::System::Web::Request'),
-                DynamicFieldValues    => \%DynamicFieldValues,
+                DynamicFieldValues    => $Param{DynamicField},
                 PossibleValuesFilter  => $Param{DFPossibleValues},
                 Errors                => $Param{DFErrors},
                 Visibility            => $Param{Visibility},
@@ -2715,7 +2734,7 @@ sub _Mask {
                 Object                => {
                     CustomerID     => $Self->{CustomerID},
                     CustomerUserID => $Self->{UserID},
-                    %DynamicFieldValues,
+                    $Param{DynamicField}->%*,
                 },
             );
 
@@ -2753,7 +2772,7 @@ sub _Mask {
         $Avatar = '//www.gravatar.com/avatar/' . md5_hex( lc $CustomerUser{UserEmail} ) . '?s=100&d=' . $DefaultIcon;
     }
     else {
-        $UserInitials = substr( $CustomerUser{UserFirstName}, 0, 1 ) . substr( $CustomerUser{UserLastName}, 0, 1 );
+        $UserInitials = substr( $CustomerUser{UserFirstname}, 0, 1 ) . substr( $CustomerUser{UserLastname}, 0, 1 );
     }
 
     # explanatory message about asterisk
