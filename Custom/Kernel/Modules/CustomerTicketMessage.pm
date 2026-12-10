@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - bd638ceea3f14f40393fe4cc6aea7091eb59b889 - Kernel/Modules/CustomerTicketMessage.pm
+# $origin: otobo - 3658f322d613be3df0b8e9144996fc34d35121ef - Kernel/Modules/CustomerTicketMessage.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -21,10 +21,18 @@ package Kernel::Modules::CustomerTicketMessage;
 use strict;
 use warnings;
 
-our $ObjectManagerDisabled = 1;
+# core modules
 
+# CPAN modules
+
+# OTOBO modules
+# Rother OSS / CustomerTemplate
+#use Kernel::System::VariableCheck qw(IsHashRefWithData);
 use Kernel::System::VariableCheck qw(:all);
+# EO CustomerTemplate
 use Kernel::Language              qw(Translatable);
+
+our $ObjectManagerDisabled = 1;
 
 sub new {
     my ( $Type, %Param ) = @_;
@@ -261,23 +269,24 @@ sub Run {
             }
         }
 
-        # pre-filling cache for reference field - necessary for ACL calculation of lens fields
-        my $DynamicFieldBackendObject = $Kernel::OM->Get('Kernel::System::DynamicField::Backend');
+        # validate values and set form cache for reference fields
         DYNAMICFIELD:
         for my $DynamicFieldConfig ( values $Self->{DynamicField}->%* ) {
+            next DYNAMICFIELD unless IsHashRefWithData($DynamicFieldConfig);
+            next DYNAMICFIELD unless $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"};
 
-            my $IsReferenceField = $DynamicFieldBackendObject->HasBehavior(
-                Behavior           => 'IsReferenceField',
+            $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"} = $BackendObject->FormCacheInitialize(
                 DynamicFieldConfig => $DynamicFieldConfig,
-            );
-
-            next DYNAMICFIELD unless $IsReferenceField;
-
-            $Kernel::OM->Get('Kernel::System::Web::FormCache')->SetFormData(
-                LayoutObject => $LayoutObject,
-                FormID       => $Self->{FormID},
-                Key          => 'PossibleValues_DynamicField_' . $DynamicFieldConfig->{Name},
-                Value        => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+                FormID             => $Self->{FormID},
+                ParamObject        => $ParamObject,
+                LayoutObject       => $LayoutObject,
+                Value              => $GetParam{DynamicField}{"DynamicField_$DynamicFieldConfig->{Name}"},
+                Object             => {
+                    %GetParam,
+                    $GetParam{DynamicField}->%*,
+                    CustomerUserID => $Self->{UserID},
+                },
+                CustomerUserID => $Self->{UserID},
             );
         }
 
@@ -972,7 +981,11 @@ sub Run {
         my $FullName = $Kernel::OM->Get('Kernel::System::CustomerUser')->CustomerName(
             UserLogin => $Self->{UserLogin},
         );
-        my $From      = "\"$FullName\" <$Self->{UserEmail}>";
+        my $From = $Kernel::OM->Get('Kernel::System::EmailAddress')->Format(
+            Phrase               => $FullName,
+            Address              => $Self->{UserEmail},
+            AcceptInvalidAddress => 1,
+        );
         my $ArticleID = $ArticleBackendObject->ArticleCreate(
             TicketID             => $TicketID,
             IsVisibleForCustomer => 1,
