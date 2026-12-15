@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - 26241a91aa4ad05b97a5deda2f707bde0ac11b62 - Kernel/Modules/CustomerTicketZoom.pm
+# $origin: otobo - f0381a24ad2d1f326e0e05cf4da8a4322f216ae0 - Kernel/Modules/CustomerTicketZoom.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -1336,6 +1336,7 @@ sub Run {
                 %GetParam,
                 $GetParam{DynamicField}->%*,
                 CustomerUserID => $Self->{UserID},
+                CustomerID     => $Self->{UserCustomerID},
             },
             CustomerUserID => $Self->{UserID},
         );
